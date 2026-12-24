@@ -51,7 +51,11 @@ def tg(method, fields, photo=None):
 def main():
     git('config', 'user.name', 'kassa')
     git('config', 'user.email', 'kassa@users.noreply.github.com')
-    posts, setup = [], []
+    # navbatdagi ishga eski nusxa tushmasin, aks holda post ikki marta chiqadi
+    git('fetch', 'origin', 'main')
+    git('checkout', '-f', '-B', 'main', 'origin/main')
+    posts, setup, edits = [], [], []
+    sent = json.load(open('postlar.json')) if os.path.exists('postlar.json') else {}
     for f in sorted(glob.glob('navbat/*.json')):
         job = json.load(open(f, encoding='utf-8'))
         os.makedirs('img', exist_ok=True)
@@ -63,7 +67,8 @@ def main():
                 os.remove(src)
         for p in job.get('posts') or []:
             im = p.get('img') or ''
-            posts.append((p['caption'], open(im, 'rb').read() if IMG.match(im) and os.path.exists(im) else None))
+            posts.append((p['caption'], open(im, 'rb').read() if IMG.match(im) and os.path.exists(im) else None, p.get('id') if p.get('kind') == 'new' else None))
+        edits += [(e['id'], e['caption']) for e in job.get('edits') or []]
         setup += [x for x in job.get('setup') or [] if x[0] in SETUP]
         shop = job.get('shop')
         if shop:
@@ -77,7 +82,7 @@ def main():
         os.remove(f)
     push("Do'kon yangilandi")
     bad = 0
-    if (posts or setup) and not TOKEN:
+    if (posts or setup or edits) and not TOKEN:
         raise SystemExit("BOT_TOKEN qo'yilmagan: Settings > Secrets and variables > Actions")
     for m, f in setup:
         try:
@@ -86,14 +91,30 @@ def main():
         except RuntimeError as e:
             bad += 1
             print(m, 'xato:', e)
-    for cap, photo in posts:
-        f = {'chat_id': CHANNEL, 'parse_mode': 'HTML', 'reply_markup': {'inline_keyboard': [[{'text': "📱 Barcha telefonlarni ko'ring", 'url': APP}]]}}
+    key = {'chat_id': CHANNEL, 'parse_mode': 'HTML', 'reply_markup': {'inline_keyboard': [[{'text': "📱 Barcha telefonlarni ko'ring", 'url': APP}]]}}
+    for cap, photo, pid in posts:
         try:
-            r = tg('sendPhoto', {**f, 'caption': cap}, photo) if photo else tg('sendMessage', {**f, 'text': cap})
-            print('post chiqdi', r['message_id'])
+            m = tg('sendPhoto', {**key, 'caption': cap}, photo) if photo else tg('sendMessage', {**key, 'text': cap})
+            print('post chiqdi', m['message_id'])
+            if pid and photo:
+                sent.setdefault(pid, []).append(m['message_id'])
         except RuntimeError as e:
             bad += 1
             print('post chiqmadi:', e)
+    for pid, cap in edits:
+        for mid in list(sent.get(pid, [])):
+            try:
+                tg('editMessageCaption', {**key, 'message_id': str(mid), 'caption': cap})
+                print("post o'zgardi", mid)
+            except RuntimeError as e:
+                if 'not found' in str(e) or "can't be edited" in str(e):
+                    sent[pid].remove(mid)
+                elif 'not modified' not in str(e):
+                    bad += 1
+                print(mid, e)
+    if posts or edits:
+        json.dump(sent, open('postlar.json', 'w'))
+        push('Postlar raqami')
     sys.exit(1 if bad else 0)
 
 
