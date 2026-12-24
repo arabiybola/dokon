@@ -1,0 +1,22 @@
+name: Navbat
+on:
+  push:
+    branches: [main]
+    paths: ['navbat/*.json']
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: navbat
+  cancel-in-progress: false
+jobs:
+  ish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/navbat.py
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
