@@ -67,7 +67,7 @@ def main():
                 os.remove(src)
         for p in job.get('posts') or []:
             im = p.get('img') or ''
-            posts.append((p['caption'], open(im, 'rb').read() if IMG.match(im) and os.path.exists(im) else None, p.get('id') if p.get('kind') == 'new' else None))
+            posts.append((p['caption'], open(im, 'rb').read() if IMG.match(im) and os.path.exists(im) else None, p.get('id'), p.get('kind')))
         edits += [(e['id'], e['caption']) for e in job.get('edits') or []]
         setup += [x for x in job.get('setup') or [] if x[0] in SETUP]
         shop = job.get('shop')
@@ -92,23 +92,30 @@ def main():
             bad += 1
             print(m, 'xato:', e)
     key = {'chat_id': CHANNEL, 'parse_mode': 'HTML', 'reply_markup': {'inline_keyboard': [[{'text': "📱 Barcha telefonlarni ko'ring", 'url': APP}]]}}
-    for cap, photo, pid in posts:
+    # kassa javobni ololmay qayta yuborsa ham, bitta post yarim soat ichida ikki marta chiqmaydi
+    now = int(time.time())
+    for cap, photo, pid, kind in posts:
+        was = sent.setdefault(pid, {'ids': []}) if pid else {'ids': []}
+        if now - was.get(kind, 0) < 1800:
+            print('takror, tashlab ketildi', pid, kind)
+            continue
         try:
             m = tg('sendPhoto', {**key, 'caption': cap}, photo) if photo else tg('sendMessage', {**key, 'text': cap})
             print('post chiqdi', m['message_id'])
-            if pid and photo:
-                sent.setdefault(pid, []).append(m['message_id'])
+            was[kind] = now
+            if kind == 'new' and photo:
+                was['ids'].append(m['message_id'])
         except RuntimeError as e:
             bad += 1
             print('post chiqmadi:', e)
     for pid, cap in edits:
-        for mid in list(sent.get(pid, [])):
+        for mid in list(sent.get(pid, {}).get('ids', [])):
             try:
                 tg('editMessageCaption', {**key, 'message_id': str(mid), 'caption': cap})
                 print("post o'zgardi", mid)
             except RuntimeError as e:
                 if 'not found' in str(e) or "can't be edited" in str(e):
-                    sent[pid].remove(mid)
+                    sent[pid]['ids'].remove(mid)
                 elif 'not modified' not in str(e):
                     bad += 1
                 print(mid, e)
