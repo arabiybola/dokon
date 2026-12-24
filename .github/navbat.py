@@ -29,7 +29,7 @@ def push(msg):
     raise SystemExit("GitHub'ga yozib bo'lmadi")
 
 
-def tg(method, fields, photo=None):
+def tg(method, fields, photo=None, left=3):
     b = uuid.uuid4().hex
     out = b''
     for k, v in fields.items():
@@ -43,7 +43,14 @@ def tg(method, fields, photo=None):
         with urllib.request.urlopen(q, timeout=60) as r:
             return json.load(r)['result']
     except urllib.error.HTTPError as e:
-        raise RuntimeError(json.loads(e.read() or b'{}').get('description', e.code)) from None
+        try:
+            d = json.loads(e.read())
+        except ValueError:
+            d = {}
+        if left and (e.code == 429 or e.code >= 500):
+            time.sleep(min(60, d.get('parameters', {}).get('retry_after', 4) + 1))
+            return tg(method, fields, photo, left - 1)
+        raise RuntimeError(d.get('description', e.code)) from None
     except urllib.error.URLError as e:
         raise RuntimeError('aloqa yo\'q') from None
 
@@ -67,7 +74,7 @@ def main():
                 os.remove(src)
         for p in job.get('posts') or []:
             im = p.get('img') or ''
-            posts.append((p['caption'], open(im, 'rb').read() if IMG.match(im) and os.path.exists(im) else None, p.get('id'), p.get('kind')))
+            posts.append((p['caption'], open(im, 'rb').read() if IMG.match(im) and os.path.exists(im) else None, p.get('id'), p.get('kind'), p.get('n')))
         edits += [(e['id'], e['caption']) for e in job.get('edits') or []]
         setup += [x for x in job.get('setup') or [] if x[0] in SETUP]
         shop = job.get('shop')
@@ -80,6 +87,12 @@ def main():
                     if u not in keep:
                         os.remove(u)
         os.remove(f)
+    for f in glob.glob('navbat/*.b64'):  # yakunlanmay qolgan rasmlar 6 soatdan keyin tozalanadi
+        try:
+            if time.time() - int(os.path.basename(f).split('-')[0], 36) / 1000 > 21600:
+                os.remove(f)
+        except ValueError:
+            pass
     push("Do'kon yangilandi")
     bad = 0
     if (posts or setup or edits) and not TOKEN:
@@ -94,15 +107,15 @@ def main():
     key = {'chat_id': CHANNEL, 'parse_mode': 'HTML', 'reply_markup': {'inline_keyboard': [[{'text': "📱 Barcha telefonlarni ko'ring", 'url': APP}]]}}
     # kassa javobni ololmay qayta yuborsa ham, bitta post yarim soat ichida ikki marta chiqmaydi
     now = int(time.time())
-    for cap, photo, pid, kind in posts:
+    for cap, photo, pid, kind, n in posts:
         was = sent.setdefault(pid, {'ids': []}) if pid else {'ids': []}
-        if now - was.get(kind, 0) < 1800:
+        if now - was.get(kind, 0) < 1800 or n and was.get(f'{kind}N') == n:
             print('takror, tashlab ketildi', pid, kind)
             continue
         try:
             m = tg('sendPhoto', {**key, 'caption': cap}, photo) if photo else tg('sendMessage', {**key, 'text': cap})
             print('post chiqdi', m['message_id'])
-            was[kind] = now
+            was[kind], was[f'{kind}N'] = now, n
             if kind == 'new' and photo:
                 was['ids'].append(m['message_id'])
         except RuntimeError as e:
