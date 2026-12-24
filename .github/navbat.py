@@ -1,0 +1,101 @@
+"""Kassadan kelgan navbatni bajaradi: rasmlarni ochadi, do'kon ro'yxatini yangilaydi, kanalga post chiqaradi."""
+import base64, glob, json, os, re, subprocess, sys, time, urllib.error, urllib.request, uuid
+
+CHANNEL = '@turkiya_telefon_bozori'
+APP = 'https://t.me/Turkiya_Telefon_kassa_bot/dokon'
+TOKEN = os.environ.get('BOT_TOKEN', '').strip()
+IMG = re.compile(r'^img/[\w-]+\.jpg$')
+SETUP = {'setChatMenuButton', 'setMyDescription', 'setMyShortDescription', 'setChatDescription'}
+
+
+def git(*a):
+    return subprocess.run(['git', *a], check=True, capture_output=True, text=True).stdout
+
+
+def push(msg):
+    git('add', '-A')
+    if not git('status', '--porcelain').strip():
+        return
+    git('commit', '-m', msg)
+    for n in range(6):
+        try:
+            git('pull', '--rebase', '-X', 'theirs', 'origin', 'main')
+            git('push', 'origin', 'HEAD:main')
+            return
+        except subprocess.CalledProcessError as e:
+            subprocess.run(['git', 'rebase', '--abort'], capture_output=True)
+            print('push qayta:', e.stderr[-200:])
+            time.sleep(3 + n * 2)
+    raise SystemExit("GitHub'ga yozib bo'lmadi")
+
+
+def tg(method, fields, photo=None):
+    b = uuid.uuid4().hex
+    out = b''
+    for k, v in fields.items():
+        v = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
+        out += f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+    if photo:
+        out += f'--{b}\r\nContent-Disposition: form-data; name="photo"; filename="a.jpg"\r\nContent-Type: image/jpeg\r\n\r\n'.encode() + photo + b'\r\n'
+    out += f'--{b}--\r\n'.encode()
+    q = urllib.request.Request(f'https://api.telegram.org/bot{TOKEN}/{method}', out, {'Content-Type': 'multipart/form-data; boundary=' + b})
+    try:
+        with urllib.request.urlopen(q, timeout=60) as r:
+            return json.load(r)['result']
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(json.loads(e.read() or b'{}').get('description', e.code)) from None
+    except urllib.error.URLError as e:
+        raise RuntimeError('aloqa yo\'q') from None
+
+
+def main():
+    git('config', 'user.name', 'kassa')
+    git('config', 'user.email', 'kassa@users.noreply.github.com')
+    posts, setup = [], []
+    for f in sorted(glob.glob('navbat/*.json')):
+        job = json.load(open(f, encoding='utf-8'))
+        os.makedirs('img', exist_ok=True)
+        for name, src in (job.get('files') or {}).items():
+            if IMG.match(name) and re.match(r'^navbat/[\w-]+\.b64$', src) and os.path.exists(src):
+                data = base64.b64decode(open(src).read())
+                if data[:2] == b'\xff\xd8':
+                    open(name, 'wb').write(data)
+                os.remove(src)
+        for p in job.get('posts') or []:
+            im = p.get('img') or ''
+            posts.append((p['caption'], open(im, 'rb').read() if IMG.match(im) and os.path.exists(im) else None))
+        setup += [x for x in job.get('setup') or [] if x[0] in SETUP]
+        shop = job.get('shop')
+        if shop:
+            old = json.load(open('products.json', encoding='utf-8')) if os.path.exists('products.json') else {}
+            if shop.get('at', 0) >= old.get('at', 0):
+                json.dump(shop, open('products.json', 'w', encoding='utf-8'), ensure_ascii=False)
+                keep = {u for i in shop.get('items', []) for u in i.get('imgs') or []}
+                for u in glob.glob('img/*.jpg'):
+                    if u not in keep:
+                        os.remove(u)
+        os.remove(f)
+    push("Do'kon yangilandi")
+    bad = 0
+    if (posts or setup) and not TOKEN:
+        raise SystemExit("BOT_TOKEN qo'yilmagan: Settings > Secrets and variables > Actions")
+    for m, f in setup:
+        try:
+            tg(m, f)
+            print(m, 'bajarildi')
+        except RuntimeError as e:
+            bad += 1
+            print(m, 'xato:', e)
+    for cap, photo in posts:
+        f = {'chat_id': CHANNEL, 'parse_mode': 'HTML', 'reply_markup': {'inline_keyboard': [[{'text': "📱 Barcha telefonlarni ko'ring", 'url': APP}]]}}
+        try:
+            r = tg('sendPhoto', {**f, 'caption': cap}, photo) if photo else tg('sendMessage', {**f, 'text': cap})
+            print('post chiqdi', r['message_id'])
+        except RuntimeError as e:
+            bad += 1
+            print('post chiqmadi:', e)
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == '__main__':
+    main()
