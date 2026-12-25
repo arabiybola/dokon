@@ -5,7 +5,7 @@ CHANNEL = '@turkiya_telefon_bozori'
 APP = 'https://t.me/Turkiya_Telefon_kassa_bot/dokon'
 TOKEN = os.environ.get('BOT_TOKEN', '').strip()
 IMG = re.compile(r'^img/[\w-]+\.jpg$')
-SETUP = {'setChatMenuButton', 'setMyDescription', 'setMyShortDescription', 'setChatDescription'}
+SETUP = {'setChatMenuButton', 'setMyDescription', 'setMyShortDescription', 'setChatDescription', 'editMessageText'}
 
 
 def git(*a):
