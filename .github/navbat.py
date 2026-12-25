@@ -117,7 +117,7 @@ def main():
             continue
         try:
             m = None
-            if len(photos) > 1:
+            if len(photos) > 1 and kind != 'sold':
                 media = [{'type': 'photo', 'media': f'attach://p{i}'} for i in range(len(photos))]
                 media[0].update(caption=cap + link, parse_mode='HTML')
                 try:
@@ -127,6 +127,9 @@ def main():
                     if "aloqa" in str(e):
                         raise
                     print("albom o'tmadi, bitta rasm ketadi:", e)
+            if kind == 'sold':  # eski postga javob bo'lib chiqadi, post o'chirilgan bo'lsa oddiy yozuv
+                old = {'reply_parameters': {'message_id': was['ids'][-1], 'allow_sending_without_reply': True}} if was['ids'] else {}
+                m = tg('sendMessage', {'chat_id': CHANNEL, 'parse_mode': 'HTML', 'text': cap, **old})
             if not m:
                 m = tg('sendPhoto', {**key, 'caption': cap}, photos[:1]) if photos else tg('sendMessage', {**key, 'text': cap})
             print('post chiqdi', m['message_id'])
