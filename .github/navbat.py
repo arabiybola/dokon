@@ -75,8 +75,8 @@ def main():
                 os.remove(src)
         for p in job.get('posts') or []:
             ims = [i for i in p.get('imgs') or [p.get('img') or ''] if IMG.match(i) and os.path.exists(i)]
-            posts.append((p['caption'], [open(i, 'rb').read() for i in ims[:10]], p.get('id'), p.get('kind'), p.get('n')))
-        edits += [(e['id'], e['caption']) for e in job.get('edits') or []]
+            posts.append((p['caption'], [open(i, 'rb').read() for i in ims[:10]], p.get('id'), p.get('kind'), p.get('n'), p.get('mid')))
+        edits += [(e['id'], e['caption'], e.get('mid')) for e in job.get('edits') or []]
         setup += [x for x in job.get('setup') or [] if x[0] in SETUP]
         shop = job.get('shop')
         if shop:
@@ -110,8 +110,10 @@ def main():
     now = int(time.time())
     # albomga tugma qo'yib bo'lmaydi, shuning uchun havola matn ichida turadi
     link = f'\n\n🛍 <a href="{APP}">Barcha telefonlarni ko\'ring</a>'
-    for cap, photos, pid, kind, n in posts:
+    for cap, photos, pid, kind, n, mid in posts:
         was = sent.setdefault(pid, {'ids': []}) if pid else {'ids': []}
+        if mid and mid not in was['ids']:  # kassa o'zi chiqargan post
+            was['ids'].append(mid)
         if now - was.get(kind, 0) < 1800 or n and was.get(f'{kind}N') == n:
             print('takror, tashlab ketildi', pid, kind)
             continue
@@ -139,8 +141,11 @@ def main():
         except RuntimeError as e:
             bad += 1
             print('post chiqmadi:', e)
-    for pid, cap in edits:
-        for mid in list(sent.get(pid, {}).get('ids', [])):
+    for pid, cap, own in edits:
+        ids = sent.setdefault(pid, {'ids': []})['ids']
+        if own and own not in ids:
+            ids.append(own)
+        for mid in list(ids):
             try:
                 if mid in sent[pid].get('alb', []):
                     tg('editMessageCaption', {'chat_id': CHANNEL, 'parse_mode': 'HTML', 'message_id': str(mid), 'caption': cap + link})
