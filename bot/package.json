@@ -1,0 +1,8 @@
+{
+  "name": "telefon-bozori-bot",
+  "private": true,
+  "type": "module",
+  "scripts": { "deploy": "wrangler deploy" },
+  "devDependencies": { "wrangler": "^4.0.0" },
+  "cloudflare": { "bindings": { "BOT_TOKEN": { "description": "BotFather bergan bot tokeni" } } }
+}
