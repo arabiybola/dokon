@@ -1,0 +1,8 @@
+{
+  "name": "telefon-bozori-bot",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-01",
+  "observability": { "enabled": true },
+  "vars": { "OWNER": "musofir_21" },
+  "kv_namespaces": [{ "binding": "XOTIRA", "id": "0123456789abcdef0123456789abcdef" }]
+}
